@@ -8,8 +8,11 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileOutputStream
+import java.io.StringReader
 import java.nio.ByteBuffer
 
 /**
@@ -17,6 +20,78 @@ import java.nio.ByteBuffer
  * Used when a plugin supplies a video-only URL plus an audio-only URL.
  */
 object DashDownloader {
+
+    /**
+     * Resolves an on-demand DASH MPD whose Representations use a single-file BaseURL
+     * and SegmentBase byte ranges (the format emitted by YouTube's MPD).
+     * The BaseURL is the complete media resource; downloadRanged fetches that resource.
+     */
+    fun resolveMpd(
+        client: okhttp3.OkHttpClient,
+        mpdUrl: String,
+        userAgent: String,
+        headers: Map<String, String> = emptyMap()
+    ): Pair<String, String>? {
+        val request = okhttp3.Request.Builder().url(mpdUrl)
+            .header("User-Agent", userAgent)
+            .apply { headers.forEach { (key, value) -> header(key, value) } }
+            .build()
+        val xml = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.body?.string() ?: return null
+        }
+
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(StringReader(xml))
+        var adaptationMime: String? = null
+        var representationMime: String? = null
+        var representationHeight = 0
+        var representationUrl: String? = null
+        var bestVideoHeight = -1
+        var videoUrl: String? = null
+        var audioUrl: String? = null
+
+        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "AdaptationSet" -> adaptationMime = parser.getAttributeValue(null, "mimeType")
+                    "Representation" -> {
+                        representationMime = parser.getAttributeValue(null, "mimeType") ?: adaptationMime
+                        representationHeight = parser.getAttributeValue(null, "height")?.toIntOrNull() ?: 0
+                        representationUrl = null
+                    }
+                    "BaseURL" -> {
+                        val base = parser.nextText().trim()
+                        if (base.isNotEmpty()) representationUrl = base
+                    }
+                }
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "Representation" -> {
+                        val rawUrl = representationUrl
+                        if (!rawUrl.isNullOrBlank()) {
+                            val resolved = request.url.resolve(rawUrl)?.toString() ?: rawUrl
+                            when {
+                                representationMime?.startsWith("video/") == true &&
+                                    representationHeight > bestVideoHeight -> {
+                                    bestVideoHeight = representationHeight
+                                    videoUrl = resolved
+                                }
+                                representationMime?.startsWith("audio/") == true && audioUrl == null -> {
+                                    audioUrl = resolved
+                                }
+                            }
+                        }
+                    }
+                    "AdaptationSet" -> adaptationMime = null
+                }
+            }
+            parser.next()
+        }
+        return if (!videoUrl.isNullOrBlank() && !audioUrl.isNullOrBlank()) {
+            videoUrl!! to audioUrl!!
+        } else null
+    }
 
     /** Ranged download of a single URL to a file. Reports progress 0..100 through [onProgress]. */
     fun downloadRanged(
