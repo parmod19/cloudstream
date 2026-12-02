@@ -23,50 +23,75 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    - name: Generate access token for official prerelease signing key
+      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      id: generate_token
+      uses: tibdex/github-app-token@v2
+      with:
+        app_id: ${{ secrets.GH_APP_ID }}
+        private_key: ${{ secrets.GH_APP_KEY }}
+        repository: "recloudstream/secrets"
+
+    - name: Fetch official prerelease signing key
+      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      id: fetch_keystore
+      run: |
+        set -euo pipefail
+        TMP_KEYSTORE_FILE_PATH="${RUNNER_TEMP}/keystore"
+        mkdir -p "${TMP_KEYSTORE_FILE_PATH}"
+        curl --fail --silent --show-error --location \
+          -H "Authorization: token ${{ steps.generate_token.outputs.token }}" \
+          -o "${TMP_KEYSTORE_FILE_PATH}/prerelease_keystore.keystore" \
+          "https://raw.githubusercontent.com/recloudstream/secrets/master/keystore.jks"
+        curl --fail --silent --show-error --location \
+          -H "Authorization: token ${{ steps.generate_token.outputs.token }}" \
+          -o "keystore_password.txt" \
+          "https://raw.githubusercontent.com/recloudstream/secrets/master/keystore_password.txt"
+        KEY_PWD="$(cat keystore_password.txt)"
+        test -s "${TMP_KEYSTORE_FILE_PATH}/prerelease_keystore.keystore"
+        test -n "$KEY_PWD"
+        echo "::add-mask::${KEY_PWD}"
+        echo "key_pwd=$KEY_PWD" >> "$GITHUB_OUTPUT"
+
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v5
       with:
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         cache-read-only: false
 
-    # The prerelease APK published from master must always use the same
-    # private key, otherwise Android will reject updates over the installed app.
-    - name: Validate and prepare persistent APK signing key
-      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-      env:
-        SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-        SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-        SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-      run: |
-        set -euo pipefail
-        for name in SIGNING_KEYSTORE_BASE64 SIGNING_KEY_ALIAS SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD; do
-          if [ -z "${!name}" ]; then
-            echo "::error::Missing GitHub Actions secret: $name"
-            exit 1
-          fi
-        done
-        mkdir -p "$HOME/work/_temp/keystore"
-        printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$HOME/work/_temp/keystore/cloudstream-release.jks"
-        test -s "$HOME/work/_temp/keystore/cloudstream-release.jks"
-
     - name: Ensure binary compatibility
       # This is to ensure that your code is backwards compatible.
       # If this fails you need to add a @Prerelease annotation to new code.
       run: ./gradlew library:checkKotlinAbi
 
-    - name: Run Gradle
-      env:
-        SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-        SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+    # PR artifacts are debug-signed for testing only. Master releases use the
+    # official prerelease signing key and the release variant so Android can
+    # update an existing official prerelease installation.
+    - name: Build pull request APK
+      if: github.event_name == 'pull_request'
       run: ./gradlew assemblePrereleaseDebug lint check
 
-    - name: Upload Artifact
+    - name: Build signed master APK
+      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      env:
+        SIGNING_KEY_ALIAS: "key0"
+        SIGNING_KEY_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
+        SIGNING_STORE_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
+      run: ./gradlew assemblePrereleaseRelease lint check
+
+    - name: Upload pull request artifact
+      if: github.event_name == 'pull_request'
       uses: actions/upload-artifact@v7
       with:
         name: pull-request-build
         path: "app/build/outputs/apk/prerelease/debug/*.apk"
+
+    - name: Upload signed master artifact
+      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      uses: actions/upload-artifact@v7
+      with:
+        name: cloudstream-prerelease-release
+        path: "app/build/outputs/apk/prerelease/release/*.apk"
 
     - name: Publish APK to GitHub Releases
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -75,4 +100,4 @@ jobs:
         tag_name: apk-build-${{ github.run_number }}
         name: CloudStream APK build ${{ github.run_number }}
         prerelease: true
-        files: app/build/outputs/apk/prerelease/debug/*.apk
+        files: app/build/outputs/apk/prerelease/release/*.apk
