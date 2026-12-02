@@ -155,6 +155,11 @@ android {
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
+            // Use the persistent prerelease key for published prereleaseDebug APKs.
+            // PR builds without signing secrets continue to use Android's debug key.
+            if (signingConfigs.names.contains("prerelease")) {
+                signingConfig = signingConfigs.getByName("prerelease")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
