@@ -58,13 +58,18 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
             .distinctBy { it.content }
             .sortedByDescending { it.height }
 
+        // Android's MP4 muxer needs MP4-compatible AVC + AAC tracks. Prefer those
+        // formats for the first adaptive-download implementation.
         val audioStream = info.audioStreams.orEmpty()
-            .filter { it.content.isNotBlank() && it.isUrl }
+            .filter { it.content.isNotBlank() && it.isUrl && it.codec?.startsWith("mp4a", true) == true }
             .maxByOrNull { it.averageBitrate }
 
         val adaptiveVideoStreams = if (audioStream != null) {
             info.videoOnlyStreams.orEmpty()
-                .filter { it.content.isNotBlank() && it.height > 0 && it.isUrl }
+                .filter {
+                    it.content.isNotBlank() && it.height > 0 && it.isUrl &&
+                        normalizeCodec(it.codec) == "H264"
+                }
                 .distinctBy { it.content }
                 .sortedByDescending { it.height }
         } else {
