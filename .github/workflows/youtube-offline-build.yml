@@ -6,6 +6,7 @@ on:
       - feature/youtube-offline-download
     paths:
       - 'app/**'
+      - 'library/**'
       - 'common/**'
       - 'gradle/**'
       - 'build.gradle.kts'
