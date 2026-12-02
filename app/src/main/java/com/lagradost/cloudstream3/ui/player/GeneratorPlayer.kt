@@ -2317,11 +2317,16 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         playerBinding?.downloadHeaderToggle?.setOnClickListener {
-            val selectedLink = currentSelectedLink?.first
-            if (selectedLink != null && selectedLink.audioTracks.isNotEmpty()) {
-                val response = viewModel.state.generatorState?.response
-                val episode = currentMeta as? ResultEpisode
-                if (response != null && episode != null) {
+            val response = viewModel.state.generatorState?.response
+            val episode = currentMeta as? ResultEpisode
+            if (response != null && episode != null) {
+                val youtubeLinks = viewModel.state.sortLinks(currentQualityProfile)
+                    .mapNotNull { it.link.first }
+                    .filter { it.name.startsWith("YouTube", ignoreCase = true) }
+                    .distinctBy { it.url }
+                    .sortedByDescending { it.quality }
+
+                fun queueYouTubeDownload(link: ExtractorLink) {
                     DownloadQueueManager.addToQueue(
                         DownloadObjects.DownloadQueueItem(
                             episode,
@@ -2332,14 +2337,38 @@ class GeneratorPlayer : FullScreenPlayer() {
                             response.apiName,
                             response.getTMDbId()?.toIntOrNull() ?: response.url.hashCode(),
                             response.url,
-                            listOf(selectedLink),
+                            listOf(link),
                             emptyList()
                         ).toWrapper()
                     )
+                    showToast("YouTube ${Qualities.getStringByInt(link.quality)} download queued", Toast.LENGTH_SHORT)
+                    playerBinding?.downloadHeader?.isVisible = false
                 }
-            } else {
-                playerBinding?.downloadHeader?.let { header ->
-                    header.isVisible = !header.isVisible
+
+                if (youtubeLinks.size > 1) {
+                    val options = youtubeLinks.map { link ->
+                        "${Qualities.getStringByInt(link.quality)} - ${link.name}"
+                    }
+                    val selectedIndex = youtubeLinks.indexOfFirst { it.url == currentSelectedLink?.first?.url }
+                        .coerceAtLeast(0)
+                    activity?.showDialog(
+                        options,
+                        selectedIndex,
+                        "Select YouTube download quality",
+                        true,
+                        { }
+                    ) { index ->
+                        youtubeLinks.getOrNull(index)?.let(::queueYouTubeDownload)
+                    }
+                } else {
+                    val selectedLink = youtubeLinks.firstOrNull() ?: currentSelectedLink?.first
+                    if (selectedLink != null && (selectedLink.audioTracks.isNotEmpty() || selectedLink.name.startsWith("YouTube", true))) {
+                        queueYouTubeDownload(selectedLink)
+                    } else {
+                        playerBinding?.downloadHeader?.let { header ->
+                            header.isVisible = !header.isVisible
+                        }
+                    }
                 }
             }
         }
