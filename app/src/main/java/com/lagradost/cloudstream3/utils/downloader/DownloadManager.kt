@@ -1485,7 +1485,16 @@ object VideoDownloadManager {
         name: String,
         callback: (CreateNotificationMetadata) -> Unit,
     ): DownloadStatus = withContext(Dispatchers.IO) {
-        val audio = link.audioTracks.firstOrNull() ?: return@withContext DOWNLOAD_INVALID_INPUT
+        val client = OkHttpClient()
+        val mpdStreams = if (link.type == ExtractorLinkType.DASH) {
+            DashDownloader.resolveMpd(client, link.url, USER_AGENT, link.headers)
+                ?: return@withContext DOWNLOAD_INVALID_INPUT
+        } else null
+        val audio = link.audioTracks.firstOrNull()
+        val videoUrl = mpdStreams?.first ?: link.url
+        val audioUrl = mpdStreams?.second ?: audio?.url
+            ?: return@withContext DOWNLOAD_INVALID_INPUT
+        val audioHeaders = if (mpdStreams != null) link.headers else audio?.headers ?: emptyMap()
         val metadata = DownloadMetaData(
             createNotificationCallback = callback,
             id = ep.id,
@@ -1524,10 +1533,8 @@ object VideoDownloadManager {
             var audioTotal = 0L
             var videoDownloaded = 0L
             var audioDownloaded = 0L
-            val client = OkHttpClient()
-
             val videoOk = DashDownloader.downloadRanged(
-                client, link.url, videoFile, USER_AGENT,
+                client, videoUrl, videoFile, USER_AGENT,
                 headers = link.headers,
                 shouldStop = ::stopped
             ) { copied, total ->
@@ -1550,8 +1557,8 @@ object VideoDownloadManager {
             }
 
             val audioOk = DashDownloader.downloadRanged(
-                client, audio.url, audioFile, USER_AGENT,
-                headers = audio.headers ?: emptyMap(),
+                client, audioUrl, audioFile, USER_AGENT,
+                headers = audioHeaders,
                 shouldStop = ::stopped
             ) { copied, total ->
                 audioTotal = total
@@ -1619,7 +1626,7 @@ object VideoDownloadManager {
         tryResume: Boolean = false,
     ): DownloadStatus {
         val name = getFileName(context, ep)
-        if (link.audioTracks.isNotEmpty()) {
+        if (link.audioTracks.isNotEmpty() || link.type == ExtractorLinkType.DASH) {
             val adaptiveCallback: (CreateNotificationMetadata) -> Unit = { meta ->
                 main {
                     createDownloadNotification(
