@@ -55,6 +55,7 @@ import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getTMDbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.isMovie
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
@@ -2329,7 +2330,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                             response.type,
                             response.posterUrl,
                             response.apiName,
-                            response.getId(),
+                            response.getTMDbId()?.toIntOrNull() ?: response.url.hashCode(),
                             response.url,
                             listOf(selectedLink),
                             emptyList()
