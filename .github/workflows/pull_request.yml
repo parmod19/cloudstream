@@ -57,7 +57,7 @@ jobs:
       run: ./gradlew library:checkKotlinAbi
 
     # PR artifacts are debug-signed for testing. Published master APKs are
-    # release-signed with the persistent key and can update each other.
+    # signed with the persistent key and can update each other.
     - name: Build pull request APK
       if: github.event_name == 'pull_request'
       run: ./gradlew assemblePrereleaseDebug lint check
@@ -68,7 +68,7 @@ jobs:
         SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
         SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-      run: ./gradlew assemblePrereleaseRelease lint check
+      run: ./gradlew assemblePrereleaseDebug lint check
 
     - name: Upload pull request artifact
       if: github.event_name == 'pull_request'
@@ -82,7 +82,7 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: cloudstream-prerelease-release
-        path: "app/build/outputs/apk/prerelease/release/*.apk"
+        path: "app/build/outputs/apk/prerelease/debug/*.apk"
 
     - name: Publish APK to GitHub Releases
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
