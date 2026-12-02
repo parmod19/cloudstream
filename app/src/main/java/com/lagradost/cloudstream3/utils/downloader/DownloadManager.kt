@@ -1587,7 +1587,7 @@ object VideoDownloadManager {
             }
 
             muxedFile.inputStream().use { input -> input.copyTo(outputStream) }
-            output.flush()
+            outputStream.flush()
             metadata.addBytesWritten(muxedFile.length())
             metadata.totalBytes = videoTotal + audioTotal
             metadata.type = DownloadType.IsDone
