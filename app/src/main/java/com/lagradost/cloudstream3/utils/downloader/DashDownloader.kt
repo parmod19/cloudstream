@@ -24,7 +24,9 @@ object DashDownloader {
         url: String,
         dest: File,
         userAgent: String,
-        onProgress: (Int) -> Unit = {}
+        headers: Map<String, String> = emptyMap(),
+        shouldStop: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): Boolean {
         val chunk = 8L * 1024 * 1024
         dest.parentFile?.mkdirs()
@@ -32,6 +34,7 @@ object DashDownloader {
 
         fun request(range: String? = null) = okhttp3.Request.Builder().url(url)
             .header("User-Agent", userAgent)
+            .apply { headers.forEach { (key, value) -> header(key, value) } }
             .apply { if (range != null) header("Range", range) }
             .build()
 
@@ -51,14 +54,13 @@ object DashDownloader {
                         val buffer = ByteArray(64 * 1024)
                         var copied = 0L
                         while (true) {
+                            if (shouldStop()) return false
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
                             copied += count
-                            val length = response.header("Content-Length")?.toLongOrNull()
-                            if (length != null && length > 0L) {
-                                onProgress(((copied * 100) / length).toInt().coerceIn(0, 100))
-                            }
+                            val length = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                            if (length > 0L) onProgress(copied, length)
                         }
                     }
                 }
@@ -71,6 +73,7 @@ object DashDownloader {
         FileOutputStream(dest).use { output ->
             var position = 0L
             while (position < total) {
+                if (shouldStop()) return false
                 val end = minOf(position + chunk - 1, total - 1)
                 client.newCall(request("bytes=$position-$end")).execute().use { response ->
                     if (response.code != 206) return false
@@ -89,7 +92,7 @@ object DashDownloader {
                     }
                     if (received != end - position + 1) return false
                     position += received
-                    onProgress(((position * 100) / total).toInt().coerceIn(0, 100))
+                    onProgress(position, total)
                 }
             }
         }
