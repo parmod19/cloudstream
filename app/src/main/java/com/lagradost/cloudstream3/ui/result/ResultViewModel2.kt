@@ -1474,18 +1474,32 @@ class ResultViewModel2 : ViewModel() {
 
             ACTION_DOWNLOAD_EPISODE -> {
                 val response = currentResponse ?: return
-                DownloadQueueManager.addToQueue(
-                    DownloadObjects.DownloadQueueItem(
-                        click.data,
-                        response.isMovie(),
-                        response.name,
-                        response.type,
-                        response.posterUrl,
-                        response.apiName,
-                        response.getId(),
-                        response.url,
-                    ).toWrapper()
-                )
+                // Load the available download streams and let the user choose.
+                // YouTube extractors expose each available quality as a separate link.
+                acquireSingleLink(
+                    click.data,
+                    LOADTYPE_INAPP_DOWNLOAD,
+                    txt(R.string.episode_action_auto_download)
+                ) { (result, index) ->
+                    DownloadQueueManager.addToQueue(
+                        DownloadObjects.DownloadQueueItem(
+                            click.data,
+                            response.isMovie(),
+                            response.name,
+                            response.type,
+                            response.posterUrl,
+                            response.apiName,
+                            response.getId(),
+                            response.url,
+                            listOf(result.links[index]),
+                            result.subs,
+                        ).toWrapper()
+                    )
+                    showToast(
+                        R.string.download_started,
+                        Toast.LENGTH_SHORT
+                    )
+                }
             }
 
             ACTION_DOWNLOAD_MIRROR -> {
