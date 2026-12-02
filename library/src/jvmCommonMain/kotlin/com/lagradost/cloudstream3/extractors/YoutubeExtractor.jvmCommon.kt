@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.SubtitleFile
-import com.lagradost.cloudstream3.newAudioFile
 import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -51,10 +50,11 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
-        val videoStreams = info.videoOnlyStreams.orEmpty()
+        // Use progressive (muxed) streams so the existing download queue saves audio + video together.
+        // The current DownloadManager does not mux YouTube's separate adaptive audio tracks.
+        val videoStreams = info.videoStreams.orEmpty()
         if (videoStreams.isEmpty()) return false
 
-        val audioStreams = info.audioStreams.orEmpty()
         videoStreams.forEach { video ->
             callback(
                 newExtractorLink(
@@ -63,7 +63,6 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
                     url = video.content
                 ) {
                     quality = video.height
-                    audioTracks = audioStreams.map { newAudioFile(it.content) }
                 }
             )
         }
