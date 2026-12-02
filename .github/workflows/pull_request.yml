@@ -81,7 +81,7 @@ jobs:
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
       uses: actions/upload-artifact@v7
       with:
-        name: cloudstream-prerelease-release
+        name: cloudstream-prerelease-debug
         path: "app/build/outputs/apk/prerelease/debug/*.apk"
 
     - name: Publish APK to GitHub Releases
@@ -91,4 +91,4 @@ jobs:
         tag_name: apk-build-${{ github.run_number }}
         name: CloudStream APK build ${{ github.run_number }}
         prerelease: true
-        files: app/build/outputs/apk/prerelease/release/*.apk
+        files: app/build/outputs/apk/prerelease/debug/*.apk
