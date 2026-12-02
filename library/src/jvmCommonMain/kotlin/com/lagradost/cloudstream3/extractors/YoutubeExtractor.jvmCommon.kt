@@ -63,7 +63,9 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
         val audioStream = info.audioStreams.orEmpty()
             .filter {
                 it.content.isNotBlank() && it.isUrl &&
-                    (it.codec?.startsWith("mp4a", true) == true || it.format?.name == "M4A")
+                    (it.codec?.startsWith("mp4a", true) == true ||
+                        it.codec?.contains("aac", true) == true ||
+                        it.format?.name?.contains("M4A", true) == true)
             }
             .maxByOrNull { it.averageBitrate }
 
@@ -72,7 +74,9 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
                 .filter {
                     it.content.isNotBlank() && it.height > 0 && it.isUrl &&
                         (normalizeCodec(it.codec) == "H264" ||
-                            (it.codec.isNullOrBlank() && it.format?.name == "MPEG_4"))
+                            it.codec?.contains("avc", true) == true ||
+                            it.format?.name?.contains("MP4", true) == true ||
+                            it.format?.name == "MPEG_4")
                 }
                 .distinctBy { it.content }
                 .sortedByDescending { it.height }
