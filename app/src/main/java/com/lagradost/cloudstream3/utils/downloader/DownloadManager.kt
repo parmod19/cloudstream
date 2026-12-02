@@ -1508,7 +1508,8 @@ object VideoDownloadManager {
             if (baseFile == null) return@withContext DOWNLOAD_BAD_CONFIG
             val streamData = setupStream(baseFile, name, folder, "mp4", false)
             stream = streamData
-            output = streamData.open()
+            val outputStream = streamData.open()
+            output = outputStream
             metadata.setDownloadFileInfoTemplate(
                 DownloadedFileInfo(
                     totalBytes = 0,
@@ -1542,7 +1543,7 @@ object VideoDownloadManager {
                 videoDownloaded = videoTotal
             }
             if (!videoOk || stopped()) {
-                output.closeQuietly()
+                outputStream.closeQuietly()
                 stream.delete()
                 metadata.onDelete()
                 return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
@@ -1565,27 +1566,27 @@ object VideoDownloadManager {
                 audioDownloaded = audioTotal
             }
             if (!audioOk || stopped()) {
-                output.closeQuietly()
+                outputStream.closeQuietly()
                 stream.delete()
                 metadata.onDelete()
                 return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
             }
 
             if (!DashDownloader.mux(videoFile, audioFile, muxedFile) || stopped()) {
-                output.closeQuietly()
+                outputStream.closeQuietly()
                 stream.delete()
                 metadata.onDelete()
                 return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
             }
 
             if (muxedFile.length() < (1 shl 20)) {
-                output.closeQuietly()
+                outputStream.closeQuietly()
                 stream.delete()
                 metadata.onDelete()
                 return@withContext DOWNLOAD_INVALID_INPUT
             }
 
-            muxedFile.inputStream().use { input -> input.copyTo(output) }
+            muxedFile.inputStream().use { input -> input.copyTo(outputStream) }
             output.flush()
             metadata.addBytesWritten(muxedFile.length())
             metadata.totalBytes = videoTotal + audioTotal
@@ -1593,13 +1594,13 @@ object VideoDownloadManager {
             return@withContext DOWNLOAD_SUCCESS
         } catch (e: Throwable) {
             logError(e)
-            output.closeQuietly()
+            output?.closeQuietly()
             stream?.delete()
             metadata.onDelete()
             metadata.type = DownloadType.IsFailed
             return@withContext metadata.failedStatus()
         } finally {
-            output.closeQuietly()
+            output?.closeQuietly()
             metadata.removeStopListener()
             metadata.close()
             videoFile.delete()
