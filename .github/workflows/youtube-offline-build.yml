@@ -37,13 +37,30 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Build prerelease APK
-        run: ./gradlew --no-daemon assemblePrereleaseRelease
+      - name: Prepare prerelease signing key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "Missing SIGNING_KEYSTORE_BASE64 repository secret"; exit 1; }
+          mkdir -p "$HOME/work/_temp/keystore"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$HOME/work/_temp/keystore/cloudstream-upload.jks"
+          test -s "$HOME/work/_temp/keystore/cloudstream-upload.jks"
+
+      - name: Build signed prerelease APK
+        env:
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          test -n "$SIGNING_KEY_ALIAS" || { echo "Missing SIGNING_KEY_ALIAS repository secret"; exit 1; }
+          test -n "$SIGNING_STORE_PASSWORD" || { echo "Missing SIGNING_STORE_PASSWORD repository secret"; exit 1; }
+          test -n "$SIGNING_KEY_PASSWORD" || { echo "Missing SIGNING_KEY_PASSWORD repository secret"; exit 1; }
+          ./gradlew --no-daemon assemblePrereleaseRelease
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: cloudstream-youtube-offline-prerelease
+          name: cloudstream-youtube-offline-prerelease-signed
           path: app/build/outputs/apk/prerelease/release/*.apk
           if-no-files-found: error
           retention-days: 14
