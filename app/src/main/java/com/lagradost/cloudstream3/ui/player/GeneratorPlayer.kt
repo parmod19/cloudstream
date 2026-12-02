@@ -76,6 +76,8 @@ import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleSearch
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subtitleProviders
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
+import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.ui.player.CS3IPlayer.Companion.preferredAudioTrackLanguage
 import com.lagradost.cloudstream3.ui.player.CustomDecoder.Companion.updateForcedEncoding
 import com.lagradost.cloudstream3.ui.player.PlayerSubtitleHelper.Companion.toSubtitleMimeType
@@ -505,10 +507,11 @@ class GeneratorPlayer : FullScreenPlayer() {
         val isTorrent =
             link.first?.type == ExtractorLinkType.MAGNET || link.first?.type == ExtractorLinkType.TORRENT
 
+        val isAdaptiveDownload = link.first?.audioTracks?.isNotEmpty() == true
         playerBinding?.downloadHeader?.isVisible = false
-        playerBinding?.downloadHeaderToggle?.isVisible = isTorrent
+        playerBinding?.downloadHeaderToggle?.isVisible = isTorrent || isAdaptiveDownload
         if (!isLayout(PHONE)) {
-            playerBinding?.downloadBothHeader?.isVisible = isTorrent
+            playerBinding?.downloadBothHeader?.isVisible = isTorrent || isAdaptiveDownload
         }
 
         showDownloadProgress(DownloadEvent(0, 0, 0, null))
@@ -2313,8 +2316,30 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         playerBinding?.downloadHeaderToggle?.setOnClickListener {
-            playerBinding?.downloadHeader?.let {
-                it.isVisible = !it.isVisible
+            val selectedLink = currentSelectedLink?.first
+            if (selectedLink?.audioTracks?.isNotEmpty() == true) {
+                val response = viewModel.state.generatorState?.response
+                val episode = currentMeta as? ResultEpisode
+                if (response != null && episode != null) {
+                    DownloadQueueManager.addToQueue(
+                        DownloadObjects.DownloadQueueItem(
+                            episode,
+                            response.isMovie(),
+                            response.name,
+                            response.type,
+                            response.posterUrl,
+                            response.apiName,
+                            response.getId(),
+                            response.url,
+                            listOf(selectedLink),
+                            emptyList()
+                        ).toWrapper()
+                    )
+                }
+            } else {
+                playerBinding?.downloadHeader?.let { header ->
+                    header.isVisible = !header.isVisible
+                }
             }
         }
 
