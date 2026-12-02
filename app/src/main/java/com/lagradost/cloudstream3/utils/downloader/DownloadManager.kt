@@ -104,6 +104,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
@@ -1472,6 +1473,128 @@ object VideoDownloadManager {
         return "$name.$extension"
     }
 
+    /**
+     * Downloads a video-only stream and its companion audio track, then muxes them
+     * into the normal MP4 download file so the existing queue owns the final item.
+     */
+    private suspend fun downloadAdaptive(
+        context: Context,
+        folder: String,
+        ep: DownloadEpisodeMetadata,
+        link: ExtractorLink,
+        name: String,
+        callback: (CreateNotificationMetadata) -> Unit,
+    ): DownloadStatus = withContext(Dispatchers.IO) {
+        val audio = link.audioTracks.firstOrNull() ?: return@withContext DOWNLOAD_INVALID_INPUT
+        val metadata = DownloadMetaData(
+            createNotificationCallback = callback,
+            id = ep.id,
+            linkHash = link.url.hashCode(),
+            isHLS = false
+        )
+        val videoFile = File(context.cacheDir, "cloudstream_${ep.id}_video.tmp")
+        val audioFile = File(context.cacheDir, "cloudstream_${ep.id}_audio.tmp")
+        val muxedFile = File(context.cacheDir, "cloudstream_${ep.id}_muxed.tmp")
+        var output: OutputStream? = null
+        var stream: DownloadObjects.StreamData? = null
+
+        fun stopped(): Boolean {
+            while (metadata.type == DownloadType.IsPaused) Thread.sleep(150)
+            return metadata.type == DownloadType.IsStopped || metadata.type == DownloadType.IsFailed
+        }
+
+        try {
+            val (baseFile, basePath) = context.getBasePath()
+            if (baseFile == null) return@withContext DOWNLOAD_BAD_CONFIG
+            stream = setupStream(baseFile, name, folder, "mp4", false)
+            output = stream.open()
+            metadata.setDownloadFileInfoTemplate(
+                DownloadedFileInfo(
+                    totalBytes = 0,
+                    relativePath = folder,
+                    displayName = getDisplayName(name, "mp4"),
+                    basePath = basePath
+                )
+            )
+            metadata.type = DownloadType.IsDownloading
+
+            var videoTotal = 0L
+            var audioTotal = 0L
+            var videoDownloaded = 0L
+            var audioDownloaded = 0L
+            val client = OkHttpClient()
+
+            val videoOk = DashDownloader.downloadRanged(
+                client, link.url, videoFile, USER_AGENT,
+                headers = link.headers,
+                shouldStop = ::stopped
+            ) { copied, total ->
+                videoTotal = total
+                metadata.totalBytes = videoTotal + audioTotal
+                metadata.addBytes((copied - videoDownloaded).coerceAtLeast(0L))
+                videoDownloaded = copied
+            }
+            if (!videoOk || stopped()) {
+                output.closeQuietly()
+                stream.delete()
+                metadata.onDelete()
+                return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
+            }
+
+            val audioOk = DashDownloader.downloadRanged(
+                client, audio.url, audioFile, USER_AGENT,
+                headers = audio.headers ?: emptyMap(),
+                shouldStop = ::stopped
+            ) { copied, total ->
+                audioTotal = total
+                metadata.totalBytes = videoTotal + audioTotal
+                metadata.addBytes((copied - audioDownloaded).coerceAtLeast(0L))
+                audioDownloaded = copied
+            }
+            if (!audioOk || stopped()) {
+                output.closeQuietly()
+                stream.delete()
+                metadata.onDelete()
+                return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
+            }
+
+            if (!DashDownloader.mux(videoFile, audioFile, muxedFile) || stopped()) {
+                output.closeQuietly()
+                stream.delete()
+                metadata.onDelete()
+                return@withContext if (metadata.type == DownloadType.IsStopped) DOWNLOAD_STOPPED else DOWNLOAD_FAILED
+            }
+
+            if (muxedFile.length() < (1 shl 20)) {
+                output.closeQuietly()
+                stream.delete()
+                metadata.onDelete()
+                return@withContext DOWNLOAD_INVALID_INPUT
+            }
+
+            output.write(muxedFile.readBytes())
+            output.flush()
+            metadata.addBytesWritten(muxedFile.length())
+            metadata.totalBytes = videoTotal + audioTotal
+            metadata.type = DownloadType.IsDone
+            return@withContext DOWNLOAD_SUCCESS
+        } catch (e: Throwable) {
+            logError(e)
+            output.closeQuietly()
+            stream?.delete()
+            metadata.onDelete()
+            metadata.type = DownloadType.IsFailed
+            return@withContext metadata.failedStatus()
+        } finally {
+            output.closeQuietly()
+            metadata.removeStopListener()
+            metadata.close()
+            videoFile.delete()
+            audioFile.delete()
+            muxedFile.delete()
+        }
+    }
+
     private suspend fun downloadSingleEpisode(
         context: Context,
         source: String?,
@@ -1481,12 +1604,24 @@ object VideoDownloadManager {
         notificationCallback: (Int, Notification) -> Unit,
         tryResume: Boolean = false,
     ): DownloadStatus {
+        val name = getFileName(context, ep)
+        if (link.audioTracks.isNotEmpty()) {
+            val adaptiveCallback: (CreateNotificationMetadata) -> Unit = { meta ->
+                main {
+                    createDownloadNotification(
+                        context, source, link.name, ep, meta.type,
+                        meta.bytesDownloaded, meta.bytesTotal, notificationCallback,
+                        meta.hlsProgress, meta.hlsTotal, meta.bytesPerSecond
+                    )
+                }
+            }
+            return downloadAdaptive(context, folder ?: "", ep, link, name, adaptiveCallback)
+        }
+
         // no support for these file formats
         if (link.type == ExtractorLinkType.MAGNET || link.type == ExtractorLinkType.TORRENT || link.type == ExtractorLinkType.DASH) {
             return DOWNLOAD_INVALID_INPUT
         }
-
-        val name = getFileName(context, ep)
 
         // Make sure this is cancelled when download is done or cancelled.
         val extractorJob = ioSafe {
