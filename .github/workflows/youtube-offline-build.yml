@@ -1,5 +1,4 @@
-name: YouTube offline download build
-# Trigger a fresh CI attempt for the offline-download branch
+name: Dash Downloader signed APK build
 
 on:
   push:
@@ -16,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: youtube-offline-build
@@ -57,10 +56,29 @@ jobs:
           test -n "$SIGNING_KEY_PASSWORD" || { echo "Missing SIGNING_KEY_PASSWORD repository secret"; exit 1; }
           ./gradlew --no-daemon assemblePrereleaseRelease
 
+      - name: Prepare Dash Downloader release APK
+        run: |
+          mkdir -p release-assets
+          APK="$(find app/build/outputs/apk/prerelease/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" || { echo "APK not found"; exit 1; }
+          cp "$APK" release-assets/Dash-Downloader.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: cloudstream-youtube-offline-prerelease-signed
-          path: app/build/outputs/apk/prerelease/release/*.apk
+          name: dash-downloader-signed-apk
+          path: release-assets/Dash-Downloader.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Dash Downloader GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dash-downloader-v1.0.0
+          name: Dash Downloader v1.0.0
+          body: |
+            Signed Dash Downloader APK with YouTube offline-download changes.
+
+            Install the APK on Android. This is a prerelease build; test video download quality on-device.
+          prerelease: true
+          files: release-assets/Dash-Downloader.apk
