@@ -1506,8 +1506,9 @@ object VideoDownloadManager {
         try {
             val (baseFile, basePath) = context.getBasePath()
             if (baseFile == null) return@withContext DOWNLOAD_BAD_CONFIG
-            stream = setupStream(baseFile, name, folder, "mp4", false)
-            output = stream.open()
+            val streamData = setupStream(baseFile, name, folder, "mp4", false)
+            stream = streamData
+            output = streamData.open()
             metadata.setDownloadFileInfoTemplate(
                 DownloadedFileInfo(
                     totalBytes = 0,
@@ -1537,6 +1538,8 @@ object VideoDownloadManager {
             if (videoOk) {
                 videoTotal = videoFile.length()
                 metadata.totalBytes = videoTotal + audioTotal
+                metadata.addBytes((videoTotal - videoDownloaded).coerceAtLeast(0L))
+                videoDownloaded = videoTotal
             }
             if (!videoOk || stopped()) {
                 output.closeQuietly()
@@ -1558,6 +1561,8 @@ object VideoDownloadManager {
             if (audioOk) {
                 audioTotal = audioFile.length()
                 metadata.totalBytes = videoTotal + audioTotal
+                metadata.addBytes((audioTotal - audioDownloaded).coerceAtLeast(0L))
+                audioDownloaded = audioTotal
             }
             if (!audioOk || stopped()) {
                 output.closeQuietly()
