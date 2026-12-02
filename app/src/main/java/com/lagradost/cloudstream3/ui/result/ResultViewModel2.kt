@@ -1474,7 +1474,7 @@ class ResultViewModel2 : ViewModel() {
 
             ACTION_DOWNLOAD_EPISODE -> {
                 val response = currentResponse ?: return
-                // Load the available download streams and let the user choose.
+                // Resolve download streams and show the available qualities before enqueueing.
                 // YouTube extractors expose each available quality as a separate link.
                 acquireSingleLink(
                     click.data,
