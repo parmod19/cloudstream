@@ -104,20 +104,43 @@ object DashDownloader {
         return -1
     }
 
-    private fun copyTrack(e: MediaExtractor, m: MediaMuxer, track: Int) {
-        val buf = ByteBuffer.allocate(4 * 1024 * 1024)
+    /**
+     * Writes audio and video samples in presentation-time order. Writing all video samples
+     * followed by all audio samples can produce broken playback timing in the resulting MP4.
+     */
+    private fun muxInterleaved(
+        video: MediaExtractor,
+        audio: MediaExtractor,
+        muxer: MediaMuxer,
+        videoTrack: Int,
+        audioTrack: Int,
+    ) {
+        val videoBuffer = ByteBuffer.allocate(4 * 1024 * 1024)
+        val audioBuffer = ByteBuffer.allocate(4 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
+
         while (true) {
-            buf.clear()
-            val size = e.readSampleData(buf, 0)
-            if (size < 0) break
-            info.offset = 0
-            info.size = size
-            info.presentationTimeUs = e.sampleTime
-            info.flags = if ((e.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
-                MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-            m.writeSampleData(track, buf, info)
-            e.advance()
+            videoBuffer.clear()
+            audioBuffer.clear()
+            val videoSize = video.readSampleData(videoBuffer, 0)
+            val audioSize = audio.readSampleData(audioBuffer, 0)
+            if (videoSize < 0 && audioSize < 0) break
+
+            val writeVideo = audioSize < 0 ||
+                (videoSize >= 0 && video.sampleTime <= audio.sampleTime)
+            val extractor = if (writeVideo) video else audio
+            val buffer = if (writeVideo) videoBuffer else audioBuffer
+            val size = if (writeVideo) videoSize else audioSize
+
+            info.set(
+                0,
+                size,
+                extractor.sampleTime,
+                if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+            )
+            muxer.writeSampleData(if (writeVideo) videoTrack else audioTrack, buffer, info)
+            extractor.advance()
         }
     }
 
@@ -140,10 +163,9 @@ object DashDownloader {
             val vt = m.addTrack(ve.getTrackFormat(vi))
             val at = m.addTrack(ae.getTrackFormat(ai))
             m.start()
-            copyTrack(ve, m, vt)
-            copyTrack(ae, m, at)
+            muxInterleaved(ve, ae, m, vt, at)
             m.stop()
-            return true
+            return out.exists() && out.length() > 0L
         } catch (e: Exception) {
             return false
         } finally {
