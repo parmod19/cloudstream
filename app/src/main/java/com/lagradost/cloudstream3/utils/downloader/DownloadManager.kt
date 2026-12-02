@@ -1496,7 +1496,7 @@ object VideoDownloadManager {
         val audioFile = File(context.cacheDir, "cloudstream_${ep.id}_audio.tmp")
         val muxedFile = File(context.cacheDir, "cloudstream_${ep.id}_muxed.tmp")
         var output: OutputStream? = null
-        var stream: DownloadObjects.StreamData? = null
+        var stream: StreamData? = null
 
         fun stopped(): Boolean {
             while (metadata.type == DownloadType.IsPaused) Thread.sleep(150)
@@ -1534,6 +1534,10 @@ object VideoDownloadManager {
                 metadata.addBytes((copied - videoDownloaded).coerceAtLeast(0L))
                 videoDownloaded = copied
             }
+            if (videoOk) {
+                videoTotal = videoFile.length()
+                metadata.totalBytes = videoTotal + audioTotal
+            }
             if (!videoOk || stopped()) {
                 output.closeQuietly()
                 stream.delete()
@@ -1550,6 +1554,10 @@ object VideoDownloadManager {
                 metadata.totalBytes = videoTotal + audioTotal
                 metadata.addBytes((copied - audioDownloaded).coerceAtLeast(0L))
                 audioDownloaded = copied
+            }
+            if (audioOk) {
+                audioTotal = audioFile.length()
+                metadata.totalBytes = videoTotal + audioTotal
             }
             if (!audioOk || stopped()) {
                 output.closeQuietly()
@@ -1572,7 +1580,7 @@ object VideoDownloadManager {
                 return@withContext DOWNLOAD_INVALID_INPUT
             }
 
-            output.write(muxedFile.readBytes())
+            muxedFile.inputStream().use { input -> input.copyTo(output) }
             output.flush()
             metadata.addBytesWritten(muxedFile.length())
             metadata.totalBytes = videoTotal + audioTotal
