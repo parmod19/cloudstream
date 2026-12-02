@@ -53,13 +53,17 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
         // Use progressive (muxed) streams so the existing download queue saves audio + video together.
         // The current DownloadManager does not mux YouTube's separate adaptive audio tracks.
         val videoStreams = info.videoStreams.orEmpty()
+            .filter { it.content.isNotBlank() && it.height > 0 }
+            .distinctBy { it.content }
+            .sortedByDescending { it.height }
         if (videoStreams.isEmpty()) return false
 
         videoStreams.forEach { video ->
+            val codec = normalizeCodec(video.codec)
             callback(
                 newExtractorLink(
                     source = name,
-                    name = "YouTube ${normalizeCodec(video.codec)}",
+                    name = "YouTube ${video.height}p ${codec}".trim(),
                     url = video.content
                 ) {
                     quality = video.height
