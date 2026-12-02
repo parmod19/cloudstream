@@ -2317,7 +2317,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.downloadHeaderToggle?.setOnClickListener {
             val selectedLink = currentSelectedLink?.first
-            if (selectedLink?.audioTracks?.isNotEmpty() == true) {
+            if (selectedLink != null && selectedLink.audioTracks.isNotEmpty()) {
                 val response = viewModel.state.generatorState?.response
                 val episode = currentMeta as? ResultEpisode
                 if (response != null && episode != null) {
