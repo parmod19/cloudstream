@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.newSubtitleFile
+import com.lagradost.cloudstream3.newAudioFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -50,13 +51,27 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
-        // Use progressive (muxed) streams so the existing download queue saves audio + video together.
-        // The current DownloadManager does not mux YouTube's separate adaptive audio tracks.
+        // Keep muxed streams as a fallback, and expose adaptive video-only streams
+        // with a companion audio URL for the download manager to mux into one MP4.
         val videoStreams = info.videoStreams.orEmpty()
-            .filter { it.content.isNotBlank() && it.height > 0 }
+            .filter { it.content.isNotBlank() && it.height > 0 && it.isUrl }
             .distinctBy { it.content }
             .sortedByDescending { it.height }
-        if (videoStreams.isEmpty()) return false
+
+        val audioStream = info.audioStreams.orEmpty()
+            .filter { it.content.isNotBlank() && it.isUrl }
+            .maxByOrNull { it.averageBitrate }
+
+        val adaptiveVideoStreams = if (audioStream != null) {
+            info.videoOnlyStreams.orEmpty()
+                .filter { it.content.isNotBlank() && it.height > 0 && it.isUrl }
+                .distinctBy { it.content }
+                .sortedByDescending { it.height }
+        } else {
+            emptyList()
+        }
+
+        if (videoStreams.isEmpty() && adaptiveVideoStreams.isEmpty()) return false
 
         videoStreams.forEach { video ->
             val codec = normalizeCodec(video.codec)
@@ -67,6 +82,20 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
                     url = video.content
                 ) {
                     quality = video.height
+                }
+            )
+        }
+
+        adaptiveVideoStreams.forEach { video ->
+            val codec = normalizeCodec(video.codec)
+            callback(
+                newExtractorLink(
+                    source = name,
+                    name = "YouTube ${video.height}p ${codec} (adaptive + audio)".trim(),
+                    url = video.content
+                ) {
+                    quality = video.height
+                    audioTracks = listOf(newAudioFile(audioStream!!.content))
                 }
             )
         }
