@@ -24,17 +24,9 @@ class CloudflareKiller : Interceptor {
         private val CLOUDFLARE_SERVERS = listOf("cloudflare-nginx", "cloudflare")
         fun parseCookieMap(cookie: String): Map<String, String> {
             return cookie.split(";").associate {
-                val split = it.split("=")
+                val split = it.split("=", limit = 2)
                 (split.getOrNull(0)?.trim() ?: "") to (split.getOrNull(1)?.trim() ?: "")
             }.filter { it.key.isNotBlank() && it.value.isNotBlank() }
-        }
-    }
-
-    init {
-        // Needs to clear cookies between sessions to generate new cookies.
-        safe {
-            // This can throw an exception on unsupported devices :(
-            CookieManager.getInstance().removeAllCookies(null)
         }
     }
 
@@ -53,6 +45,12 @@ class CloudflareKiller : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response = runBlocking {
         val request = chain.request()
+
+        // Reuse a clearance cookie only for the exact host after the user has
+        // completed verification in a visible WebView.
+        if (request.url.host !in savedCookies) {
+            trySolveWithSavedCookies(request)
+        }
 
         when (val cookies = savedCookies[request.url.host]) {
             null -> {
@@ -78,7 +76,7 @@ class CloudflareKiller : Interceptor {
 
     private fun getWebViewCookie(url: String): String? {
         return safe {
-            CookieManager.getInstance()?.getCookie(url)
+            CookieManager.getInstance().getCookie(url)
         }
     }
 
@@ -87,10 +85,10 @@ class CloudflareKiller : Interceptor {
      * Also saves the cookies.
      * */
     private fun trySolveWithSavedCookies(request: Request): Boolean {
-        // Not sure if this takes expiration into account
         return getWebViewCookie(request.url.toString())?.let { cookie ->
-            cookie.contains("cf_clearance").also { solved ->
-                if (solved) savedCookies[request.url.host] = parseCookieMap(cookie)
+            val parsed = parseCookieMap(cookie)
+            ("cf_clearance" in parsed).also { verified ->
+                if (verified) savedCookies[request.url.host] = parsed
             }
         } ?: false
     }
