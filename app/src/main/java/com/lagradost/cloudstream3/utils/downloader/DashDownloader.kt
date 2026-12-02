@@ -27,60 +27,73 @@ object DashDownloader {
         onProgress: (Int) -> Unit = {}
     ): Boolean {
         val chunk = 8L * 1024 * 1024
+        dest.parentFile?.mkdirs()
         if (dest.exists()) dest.delete()
-        var total = -1L
-        client.newCall(
-            okhttp3.Request.Builder().url(url).header("User-Agent", userAgent).header("Range", "bytes=0-0").build()
-        ).execute().use { r ->
-            if (!r.isSuccessful && r.code != 206) return false
-            total = r.header("Content-Range")?.substringAfter("/")?.toLongOrNull()
-                ?: r.header("Content-Length")?.toLongOrNull()
-                ?: -1L
-        }
-        FileOutputStream(dest).use { fos ->
-            if (total <= 0L) {
-                client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", userAgent).build())
-                    .execute().use { r ->
-                        if (!r.isSuccessful) return false
-                        val body = r.body ?: return false
-                        body.byteStream().use { ins ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val c = ins.read(buf)
-                                if (c < 0) break
-                                fos.write(buf, 0, c)
+
+        fun request(range: String? = null) = okhttp3.Request.Builder().url(url)
+            .header("User-Agent", userAgent)
+            .apply { if (range != null) header("Range", range) }
+            .build()
+
+        // Probe whether the server really supports byte ranges. A 200 response to a
+        // Range request means it ignored the header; never append that full body as a chunk.
+        val total = client.newCall(request("bytes=0-0")).execute().use { response ->
+            if (response.code == 206) {
+                val contentRange = response.header("Content-Range") ?: return false
+                val parts = Regex("^bytes 0-0/(\\d+)$").matchEntire(contentRange)
+                    ?: return false
+                parts.groupValues[1].toLongOrNull()?.takeIf { it > 0L } ?: return false
+            } else if (response.isSuccessful) {
+                // Range unsupported: perform one ordinary full download.
+                val body = response.body ?: return false
+                FileOutputStream(dest).use { output ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            copied += count
+                            val length = response.header("Content-Length")?.toLongOrNull()
+                            if (length != null && length > 0L) {
+                                onProgress(((copied * 100) / length).toInt().coerceIn(0, 100))
                             }
                         }
                     }
+                }
+                return dest.length() > 0L
             } else {
-                var pos = 0L
-                while (pos < total) {
-                    val end = minOf(pos + chunk - 1, total - 1)
-                    val req = okhttp3.Request.Builder().url(url)
-                        .header("User-Agent", userAgent)
-                        .header("Range", "bytes=$pos-$end")
-                        .build()
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful && r.code != 206) return false
-                        val body = r.body ?: return false
-                        var got = 0L
-                        body.byteStream().use { ins ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val c = ins.read(buf)
-                                if (c < 0) break
-                                fos.write(buf, 0, c)
-                                got += c
-                            }
+                return false
+            }
+        }
+
+        FileOutputStream(dest).use { output ->
+            var position = 0L
+            while (position < total) {
+                val end = minOf(position + chunk - 1, total - 1)
+                client.newCall(request("bytes=$position-$end")).execute().use { response ->
+                    if (response.code != 206) return false
+                    val expectedRange = "bytes $position-$end/$total"
+                    if (response.header("Content-Range") != expectedRange) return false
+                    val body = response.body ?: return false
+                    var received = 0L
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            received += count
                         }
-                        if (got <= 0L) return false
-                        pos += got
-                        onProgress(((pos * 100) / total).toInt().coerceIn(0, 100))
                     }
+                    if (received != end - position + 1) return false
+                    position += received
+                    onProgress(((position * 100) / total).toInt().coerceIn(0, 100))
                 }
             }
         }
-        return dest.length() > 0L
+        return dest.length() == total
     }
 
     private fun trackOf(e: MediaExtractor, prefix: String): Int {
