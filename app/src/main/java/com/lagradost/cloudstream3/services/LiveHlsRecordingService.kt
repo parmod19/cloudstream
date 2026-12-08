@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.services
 
+import com.lagradost.cloudstream3.R
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
