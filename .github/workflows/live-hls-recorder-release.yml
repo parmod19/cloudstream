@@ -22,7 +22,8 @@ jobs:
         with:
           app_id: ${{ secrets.GH_APP_ID }}
           private_key: ${{ secrets.GH_APP_KEY }}
-          repository: recloudstream/secrets
+          installation_retrieval_mode: repository
+          installation_retrieval_payload: recloudstream/secrets
 
       - uses: actions/checkout@v6
 
