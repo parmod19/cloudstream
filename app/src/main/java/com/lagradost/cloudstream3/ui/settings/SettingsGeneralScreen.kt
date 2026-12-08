@@ -88,12 +88,13 @@ object SettingsGeneralScreen : SearchableSettings {
         //val downloadPath by settings.general.downloadPath.collectAsState()
         val liveRecordingFolderKey = stringResource(R.string.live_recording_folder_key)
         val liveRecordingFolderVisualKey = stringResource(R.string.live_recording_folder_key_visual)
+        val defaultLiveRecordingFolderSummary = stringResource(R.string.live_recording_folder_summary)
         var liveRecordingFolderVisual by remember {
             mutableStateOf(
                 PreferenceManager.getDefaultSharedPreferences(context).getString(
                     liveRecordingFolderVisualKey,
-                    stringResource(R.string.live_recording_folder_summary)
-                ) ?: stringResource(R.string.live_recording_folder_summary)
+                    defaultLiveRecordingFolderSummary
+                ) ?: defaultLiveRecordingFolderSummary
             )
         }
 
