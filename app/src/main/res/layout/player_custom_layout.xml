@@ -957,6 +957,14 @@
                                 android:text="@string/next_episode"
                                 app:icon="@drawable/ic_baseline_skip_next_24" />
 
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/player_record_live_btt"
+                                style="@style/VideoButton"
+                                android:nextFocusLeft="@id/player_skip_episode"
+                                android:nextFocusRight="@id/player_lock"
+                                android:text="Record Live"
+                                android:visibility="gone" />
+
                         </LinearLayout>
                     </LinearLayout>
                 </HorizontalScrollView>
