@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/live-hls-recorder
+  workflow_dispatch:
 
 permissions:
   contents: write
