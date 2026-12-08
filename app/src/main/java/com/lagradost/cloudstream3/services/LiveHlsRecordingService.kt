@@ -6,9 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.provider.DocumentsContract
+import androidx.preference.PreferenceManager
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +27,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URI
@@ -58,7 +62,7 @@ class LiveHlsRecordingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var recordingJob: Job? = null
     private val stopRequested = AtomicBoolean(false)
-    private var outputFile: File? = null
+    private var outputLocation: String? = null
     private var displayTitle: String = "Live stream"
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -87,6 +91,7 @@ class LiveHlsRecordingService : Service() {
                 val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
                 displayTitle = intent.getStringExtra(EXTRA_TITLE)?.take(100)?.ifBlank { null } ?: "Live stream"
                 stopRequested.set(false)
+                outputLocation = null
                 isRecording = true
                 startForeground(NOTIFICATION_ID, buildNotification("Connecting to live stream…", true))
                 recordingJob = serviceScope.launch {
@@ -99,10 +104,10 @@ class LiveHlsRecordingService : Service() {
                         failure = error.message?.take(180) ?: "Recording failed"
                     } finally {
                         isRecording = false
-                        val file = outputFile
+                        val location = outputLocation
                         val message = when {
                             failure != null -> failure!!
-                            file != null && file.length() > 0L -> "Saved: ${file.absolutePath}"
+                            location != null -> "Saved: $location"
                             else -> "Recording stopped"
                         }
                         val notification = buildNotification(message, false)
@@ -123,6 +128,35 @@ class LiveHlsRecordingService : Service() {
         return START_NOT_STICKY
     }
 
+
+    private fun createRecordingOutput(fileName: String): Pair<OutputStream, String> {
+        val preferences = PreferenceManager.getDefaultSharedPreferences(this)
+        val selectedFolder = preferences.getString(getString(R.string.live_recording_folder_key), null)
+
+        if (!selectedFolder.isNullOrBlank()) {
+            val treeUri = Uri.parse(selectedFolder)
+            val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocumentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
+            val documentUri = DocumentsContract.createDocument(
+                contentResolver,
+                parentDocumentUri,
+                "video/mp2t",
+                fileName
+            ) ?: error("Cannot create recording in the selected folder")
+            val stream = contentResolver.openOutputStream(documentUri, "w")
+                ?: error("Cannot open recording file in the selected folder")
+            return stream to fileName
+        }
+
+        val folder = File(
+            getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir,
+            "CloudStream Recordings"
+        )
+        if (!folder.exists() && !folder.mkdirs()) error("Cannot create recordings folder")
+        val file = File(folder, fileName)
+        return FileOutputStream(file, true) to file.absolutePath
+    }
+
     private suspend fun recordLive(startUrl: String, headersJson: String, referer: String) {
         val headers = parseHeaders(headersJson).toMutableMap()
         if (referer.isNotBlank() && headers.keys.none { it.equals("referer", true) }) {
@@ -132,21 +166,17 @@ class LiveHlsRecordingService : Service() {
             headers["User-Agent"] = "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
         }
 
-        val folder = File(
-            getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir,
-            "CloudStream Recordings"
-        )
-        if (!folder.exists() && !folder.mkdirs()) error("Cannot create recordings folder")
         val safeTitle = displayTitle.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(70).ifBlank { "Live stream" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(folder, "${safeTitle}_${stamp}.ts")
-        outputFile = file
+        val fileName = "${safeTitle}_${stamp}.ts"
+        val (recordingStream, savedLocation) = createRecordingOutput(fileName)
+        outputLocation = savedLocation
 
         val seenSegments = HashSet<String>()
         var playlistUrl = resolveMediaPlaylist(startUrl, headers)
         var downloadedSegments = 0
 
-        FileOutputStream(file, true).buffered().use { output ->
+        recordingStream.buffered().use { output ->
             while (serviceScope.isActive && !stopRequested.get()) {
                 val body = fetchText(playlistUrl, headers)
                 validatePlaylist(body)

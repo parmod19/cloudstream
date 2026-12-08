@@ -354,6 +354,8 @@
     <string name="remove_site_pref">Remove site</string>
     <string name="add_site_summary">Add a clone of an existing site, with a different URL</string>
     <string name="download_path_pref">Download path</string>
+    <string name="live_recording_folder_pref">Live recording folder</string>
+    <string name="live_recording_folder_summary">Choose where Live HLS recordings are saved. Default: app Movies folder.</string>
     <string name="nginx_url_pref">NGINX server URL</string>
     <string name="display_subbed_dubbed_settings">Display Dubbed/Subbed Anime</string>
     <string name="resize_fit">Fit to screen</string>
