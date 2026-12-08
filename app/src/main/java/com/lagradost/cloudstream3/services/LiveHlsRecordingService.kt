@@ -163,9 +163,10 @@ class LiveHlsRecordingService : Service() {
                     if (stopRequested.get() || !serviceScope.isActive) break
                     val absolute = resolveUrl(playlistUrl, segment)
                     val identity = "${mediaSequence + index}|${absolute}"
-                    if (!seenSegments.add(identity)) continue
+                    if (identity in seenSegments) continue
                     downloadSegment(absolute, headers, output)
                     output.flush()
+                    seenSegments.add(identity)
                     downloadedSegments++
                     if (downloadedSegments % 5 == 0) {
                         updateNotification("Recorded ${downloadedSegments} segments")
@@ -196,16 +197,16 @@ class LiveHlsRecordingService : Service() {
             val body = fetchText(current, headers)
             if (!body.trimStart().startsWith("#EXTM3U")) error("Invalid HLS playlist")
             val variants = ArrayList<Pair<Long, String>>()
-            var bandwidth = 0L
+            var bandwidth: Long? = null
             val lines = body.lines()
             for (line in lines) {
                 val value = line.trim()
                 if (value.startsWith("#EXT-X-STREAM-INF:")) {
                     bandwidth = Regex("BANDWIDTH=(\\d+)")
                         .find(value)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-                } else if (value.isNotEmpty() && !value.startsWith("#") && bandwidth >= 0L) {
-                    variants += bandwidth to resolveUrl(current, value)
-                    bandwidth = -1L
+                } else if (value.isNotEmpty() && !value.startsWith("#") && bandwidth != null) {
+                    variants += (bandwidth ?: 0L) to resolveUrl(current, value)
+                    bandwidth = null
                 }
             }
             if (variants.isEmpty()) {
