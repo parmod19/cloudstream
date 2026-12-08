@@ -1,0 +1,86 @@
+name: Live HLS Recorder Signed APK
+
+on:
+  push:
+    branches:
+      - feature/live-hls-recorder
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-hls-recorder-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate access token for signing keystore
+        id: generate_token
+        uses: tibdex/github-app-token@v2
+        with:
+          app_id: ${{ secrets.GH_APP_ID }}
+          private_key: ${{ secrets.GH_APP_KEY }}
+          repository: recloudstream/secrets
+
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Fetch persistent release keystore
+        id: fetch_keystore
+        env:
+          ACCESS_TOKEN: ${{ steps.generate_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_DIR="${RUNNER_TEMP}/keystore"
+          mkdir -p "${KEYSTORE_DIR}"
+          curl --fail --silent --show-error \
+            -H "Authorization: token ${ACCESS_TOKEN}" \
+            -o "${KEYSTORE_DIR}/prerelease_keystore.keystore" \
+            https://raw.githubusercontent.com/recloudstream/secrets/master/keystore.jks
+          curl --fail --silent --show-error \
+            -H "Authorization: token ${ACCESS_TOKEN}" \
+            -o keystore_password.txt \
+            https://raw.githubusercontent.com/recloudstream/secrets/master/keystore_password.txt
+          test -s "${KEYSTORE_DIR}/prerelease_keystore.keystore"
+          KEY_PWD="$(cat keystore_password.txt)"
+          test -n "${KEY_PWD}"
+          echo "::add-mask::${KEY_PWD}"
+          echo "key_pwd=${KEY_PWD}" >> "$GITHUB_OUTPUT"
+          rm -f keystore_password.txt
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Build signed release APK
+        run: ./gradlew assemblePrereleaseRelease
+        env:
+          SIGNING_KEY_ALIAS: key0
+          SIGNING_KEY_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
+          SIGNING_STORE_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SIMKL_CLIENT_SECRET: ${{ secrets.SIMKL_CLIENT_SECRET }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          MDL_API_KEY: ${{ secrets.MDL_API_KEY }}
+          MAL_KEY: ${{ secrets.MAL_KEY }}
+          ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
+
+      - name: Publish signed APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: live-hls-recorder-build-${{ github.run_number }}
+          name: CloudStream Live HLS Recorder build ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: app/build/outputs/apk/prerelease/release/*.apk
