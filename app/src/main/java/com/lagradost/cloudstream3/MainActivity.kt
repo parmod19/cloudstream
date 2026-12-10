@@ -103,6 +103,7 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.ui.WebviewFragment
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
@@ -336,6 +337,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                 )
                             }
                         }
+                    } else if (safeURI(str)?.scheme == "cloudstream-desitashan") {
+                        val verificationUrl = str.toUri().getQueryParameter("url")
+                            ?: return false
+                        val verificationUri = safeURI(verificationUrl)
+                        val verificationHost = verificationUri?.host?.lowercase()
+                        if (
+                            verificationUri?.scheme != "https" ||
+                            verificationHost != "desitashan.su" &&
+                            verificationHost != "www.desitashan.su"
+                        ) return false
+
+                        navigate(
+                            R.id.navigation_webview,
+                            WebviewFragment.newInstance(verificationUrl)
+                        )
+                        return true
                     } else if (safeURI(str)?.scheme == APP_STRING_REPO) {
                         val url = str.replaceFirst(APP_STRING_REPO, "https")
                         loadRepository(url)
