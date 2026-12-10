@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui
 
 import android.os.Bundle
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -26,6 +27,12 @@ class WebviewFragment : BaseFragment<FragmentWebviewBinding>(
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                // Persist first-party challenge cookies before the user returns to the provider.
+                CookieManager.getInstance().flush()
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?
