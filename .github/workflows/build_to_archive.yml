@@ -26,7 +26,7 @@ jobs:
       with:
         app_id: ${{ secrets.GH_APP_ID }}
         private_key: ${{ secrets.GH_APP_KEY }}
-        repository: "recloudstream/secrets"
+        repositories: "secrets"
 
     - name: Generate access token (archive)
       id: generate_archive_token
@@ -34,7 +34,7 @@ jobs:
       with:
         app_id: ${{ secrets.GH_APP_ID }}
         private_key: ${{ secrets.GH_APP_KEY }}
-        repository: "recloudstream/cloudstream-archive"
+        repositories: "cloudstream-archive"
 
     - uses: actions/checkout@v6
 
@@ -91,5 +91,5 @@ jobs:
         git config --local user.email "actions@github.com"
         git config --local user.name "GitHub Actions"
         git add .
-        git commit --amend -m "Build $GITHUB_SHA" || exit 0   # do not error if nothing to commit
+        git commit --amend -m "Build $GITHUB_SHA" || exit 0
         git push --force
