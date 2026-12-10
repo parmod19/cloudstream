@@ -57,6 +57,16 @@ jobs:
         MAL_KEY: ${{ secrets.MAL_KEY }}
         ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
 
+    - name: Verify APK package name
+      run: |
+        set -euo pipefail
+        AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+        test -x "$AAPT"
+        NEW_APK="$(find app/build/outputs/apk/prerelease/release -name '*.apk' -type f | head -n 1)"
+        echo "=== BUILT RELEASE APK PACKAGE ==="
+        "$AAPT" dump badging "$NEW_APK" | grep -m1 '^package:'
+        "$AAPT" dump badging "$NEW_APK" | grep -F "package: name='com.lagradost.cloudstream3.prerelease'"
+
     - name: Compare old and new APK signing certificates
       run: |
         set -euo pipefail
