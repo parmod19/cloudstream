@@ -57,6 +57,20 @@ jobs:
         MAL_KEY: ${{ secrets.MAL_KEY }}
         ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
 
+    - name: Compare old and new APK signing certificates
+      run: |
+        set -euo pipefail
+        APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+        test -x "$APKSIGNER"
+        NEW_APK="$(find app/build/outputs/apk/prerelease/release -name '*.apk' -type f | head -n 1)"
+        curl -fsSL "https://github.com/parmod19/cloudstream/releases/download/live-hls-recorder-build-8/app-prerelease-release.apk" -o "$RUNNER_TEMP/old-prerelease.apk"
+        echo "=== OLD RELEASE APK CERTIFICATE ==="
+        "$APKSIGNER" verify --print-certs "$RUNNER_TEMP/old-prerelease.apk"
+        echo "=== NEW BUILT APK CERTIFICATE ==="
+        "$APKSIGNER" verify --print-certs "$NEW_APK"
+        echo "=== INSTALLED OLD APP FINGERPRINT PROVIDED BY USER ==="
+        echo "3F:6F:B1:E1:1A:D9:D1:E9:7A:C2:47:71:8A:4F:77:90:51:35:7A:0D:60:08:06:23:84:B3:07:E8:46:AB:B7:90"
+
     - name: Upload signed APK
       uses: actions/upload-artifact@v4
       with:
