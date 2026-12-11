@@ -88,3 +88,13 @@ jobs:
         path: app/build/outputs/apk/prerelease/release/*.apk
         if-no-files-found: error
         retention-days: 14
+
+    - name: Publish signed APK to GitHub Releases
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: signed-prerelease-build-${{ github.run_number }}
+        name: CloudStream Signed Prerelease build ${{ github.run_number }}
+        prerelease: true
+        make_latest: false
+        files: app/build/outputs/apk/prerelease/release/*.apk
+        fail_on_unmatched_files: true
