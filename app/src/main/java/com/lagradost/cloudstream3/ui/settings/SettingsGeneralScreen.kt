@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.preference.PreferenceManager
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -52,6 +53,7 @@ object SettingsGeneralScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
+        val context = LocalContext.current
 
         // TODO Refactor entirely to use a different file path selector ect like QuickNovel
         val selectFileSelector =
@@ -84,9 +86,39 @@ object SettingsGeneralScreen : SearchableSettings {
         val bananas by settings.general.bananas.collectAsState()
         val downloadPathVisual by settings.general.downloadPathVisual.collectAsState()
         //val downloadPath by settings.general.downloadPath.collectAsState()
+        val liveRecordingFolderKey = stringResource(R.string.live_recording_folder_key)
+        val liveRecordingFolderVisualKey = stringResource(R.string.live_recording_folder_key_visual)
+        val defaultLiveRecordingFolderSummary = stringResource(R.string.live_recording_folder_summary)
+        var liveRecordingFolderVisual by remember {
+            mutableStateOf(
+                PreferenceManager.getDefaultSharedPreferences(context).getString(
+                    liveRecordingFolderVisualKey,
+                    defaultLiveRecordingFolderSummary
+                ) ?: defaultLiveRecordingFolderSummary
+            )
+        }
+
+        val selectLiveRecordingFolder = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocumentTree()
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    context.contentResolver.takePersistableUriPermission(uri, flags)
+                    val visual = SafeFile.fromUri(context, uri)?.filePath() ?: uri.toString()
+                    PreferenceManager.getDefaultSharedPreferences(context).edit()
+                        .putString(liveRecordingFolderKey, uri.toString())
+                        .putString(liveRecordingFolderVisualKey, visual)
+                        .apply()
+                    liveRecordingFolderVisual = visual
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+            }
+        }
 
         var isBatteryShown by remember { mutableStateOf(false) }
-        val context = LocalContext.current
 
         if (isBatteryShown) {
             ActionDialog(
@@ -167,6 +199,14 @@ object SettingsGeneralScreen : SearchableSettings {
                             // broken af. This needs to be refactored to QuickNovels download path
                             // system.
                             selectFileSelector.launch(Uri.EMPTY)
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.netflix_download),
+                        subtitle = liveRecordingFolderVisual,
+                        title = stringResource(R.string.live_recording_folder_pref),
+                        onClick = {
+                            selectLiveRecordingFolder.launch(null)
                         },
                     ),
                     Preference.PreferenceItem.SliderPreference(

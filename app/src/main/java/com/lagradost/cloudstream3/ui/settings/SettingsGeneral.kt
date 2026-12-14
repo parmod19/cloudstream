@@ -168,6 +168,17 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
     )
 
     companion object {
+        fun Fragment.pickLiveRecordingPath(uri: Uri?, path: String?) {
+            if (uri == null) return
+
+            val context = context ?: CloudStreamApp.context ?: return
+            val visual = path ?: uri.toString()
+            PreferenceManager.getDefaultSharedPreferences(context).edit {
+                putString(getString(R.string.live_recording_folder_key), uri.toString())
+                putString(context.getString(R.string.live_recording_folder_key_visual), visual)
+            }
+        }
+
         fun Fragment.pickDownloadPath(uri: Uri?, path: String?) {
             if (uri == null) return
 
@@ -274,10 +285,32 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
         pickDownloadPath(uri, path)
     }
 
+    private val recordingPathPicker = getChooseFolderLauncher { uri, path ->
+        if (uri != null) {
+            pickLiveRecordingPath(uri, path)
+            getPref(R.string.live_recording_folder_key)?.summary = path ?: uri.toString()
+        }
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         hideKeyboard()
         setPreferencesFromResource(R.xml.settings_general, rootKey)
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(requireContext())
+
+        getPref(R.string.live_recording_folder_key)?.let { preference ->
+            preference.summary = settingsManager.getString(
+                getString(R.string.live_recording_folder_key_visual),
+                getString(R.string.live_recording_folder_summary)
+            ) ?: getString(R.string.live_recording_folder_summary)
+            preference.setOnPreferenceClickListener {
+                try {
+                    recordingPathPicker.launch(Uri.EMPTY)
+                } catch (e: Exception) {
+                    logError(e)
+                }
+                true
+            }
+        }
 
 
         getPref(R.string.locale_key)?.setOnPreferenceClickListener { pref ->

@@ -24,6 +24,12 @@
             android:key="@string/download_path_key"
             android:title="@string/download_path_pref" />
 
+        <Preference
+            android:icon="@drawable/netflix_download"
+            android:key="@string/live_recording_folder_key"
+            android:summary="@string/live_recording_folder_summary"
+            android:title="@string/live_recording_folder_pref" />
+
         <SeekBarPreference
             android:defaultValue="3"
             android:icon="@drawable/arrow_or_edge_24px"

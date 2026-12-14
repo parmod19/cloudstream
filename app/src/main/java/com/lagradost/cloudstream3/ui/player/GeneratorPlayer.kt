@@ -56,6 +56,7 @@ import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getTMDbId
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.services.LiveHlsRecordingService
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.amap
@@ -497,6 +498,40 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    private fun setupLiveRecordingButton(link: VideoLink?) {
+        val button = playerBinding?.playerRecordLiveBtt ?: return
+        val extractor = link?.first
+        val canRecordThisLink = extractor?.type == ExtractorLinkType.M3U8
+        val recording = LiveHlsRecordingService.isRecording
+
+        button.isVisible = canRecordThisLink || recording
+        button.text = if (recording) "Stop Recording" else "Record Live"
+        button.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            if (LiveHlsRecordingService.isRecording) {
+                ctx.startService(
+                    Intent(ctx, LiveHlsRecordingService::class.java)
+                        .setAction(LiveHlsRecordingService.ACTION_STOP)
+                )
+                button.text = "Record Live"
+            } else {
+                val selected = currentSelectedLink?.first ?: return@setOnClickListener
+                if (selected.type != ExtractorLinkType.M3U8) return@setOnClickListener
+                val headers = org.json.JSONObject().apply {
+                    selected.headers.forEach { (key, value) -> put(key, value) }
+                }.toString()
+                val intent = Intent(ctx, LiveHlsRecordingService::class.java)
+                    .setAction(LiveHlsRecordingService.ACTION_START)
+                    .putExtra(LiveHlsRecordingService.EXTRA_URL, selected.url)
+                    .putExtra(LiveHlsRecordingService.EXTRA_HEADERS, headers)
+                    .putExtra(LiveHlsRecordingService.EXTRA_REFERER, selected.referer)
+                    .putExtra(LiveHlsRecordingService.EXTRA_TITLE, selected.name)
+                ContextCompat.startForegroundService(ctx, intent)
+                button.text = "Stop Recording"
+            }
+        }
+    }
+
     private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
         if (link == null) return
         isPlayerActive.set(true)
@@ -516,6 +551,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
+        setupLiveRecordingButton(link)
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
